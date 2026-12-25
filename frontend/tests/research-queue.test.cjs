@@ -1,0 +1,127 @@
+/* Browserless React DOM interaction + actual FastAPI via ASGI stdin/stdout bridge.
+   No HTTP listener, browser automation, discovery worker or real research. */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const ts = require('typescript');
+const { JSDOM } = require('jsdom');
+
+for (const extension of ['.ts', '.tsx']) {
+  require.extensions[extension] = (module, filename) => {
+    const result = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+      compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+      fileName: filename,
+    });
+    module._compile(result.outputText, filename);
+  };
+}
+
+test('local evidence form round trips actual API, exact retry and conflict; no scoring or outreach', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'orpaq-ui-fixture-'));
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://127.0.0.1:3000' });
+  global.window = dom.window;
+  global.document = dom.window.document;
+  Object.defineProperty(global, 'navigator', { configurable: true, value: dom.window.navigator });
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const React = require('react');
+  const { createRoot } = require('react-dom/client');
+  const { act } = React;
+  const { ResearchQueue } = require('../src/components/dashboard/research-queue.tsx');
+  const { localResearchBase, researchApi } = require('../src/lib/research-api.ts');
+  const old = { fetch: global.fetch, api: process.env.NEXT_PUBLIC_API_URL };
+  process.env.NEXT_PUBLIC_API_URL = 'http://127.0.0.1:8000/api/v1';
+  const traces = [];
+  const bridge = (method, route, body) => {
+    const result = spawnSync(process.env.PYTHON || 'python', [path.join(__dirname, 'research-api-fixture.py')], {
+      input: JSON.stringify({ method, path: route, body }), encoding: 'utf8', timeout: 20000,
+      env: { ...process.env, SQLITE_PATH: path.join(temp, 'fixture.db') },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  global.fetch = async (url, options) => {
+    assert.equal(new URL(url).origin, 'http://127.0.0.1:8000');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    const route = new URL(url).pathname;
+    const method = options.method || 'GET';
+    const body = options.body ? JSON.parse(options.body) : undefined;
+    traces.push({ method, route, body });
+    const result = bridge(method, route, body);
+    return new Response(JSON.stringify(result.data), { status: result.status, headers: { 'content-type': 'application/json' } });
+  };
+  const root = createRoot(document.getElementById('root'));
+  const values = {
+    name: 'Fixture Workshop', location: 'Fixture City', category: 'repair',
+    source_url: 'https://workshop.example/services', observed_on: '2026-01-02',
+    observation: 'Service page lists options, but no quote request form.',
+    proposed_service: 'Structured quote request form',
+    benefit_hypothesis: 'May reduce repetitive calls by collecting job details upfront.',
+    contact_page_url: 'https://workshop.example/contact',
+  };
+  const field = name => document.querySelector('[name="' + name + '"]');
+  const change = (name, value) => {
+    const node = field(name);
+    const prototype = node.tagName === 'TEXTAREA' ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(node, value);
+    node.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  };
+  const fill = async data => {
+    await act(async () => {
+      for (const [name, value] of Object.entries(data)) change(name, value);
+      if (!field('reviewed_public_business_record').checked) field('reviewed_public_business_record').click();
+    });
+  };
+  const submit = async () => act(async () => document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
+  const records = () => document.querySelectorAll('article');
+  try {
+    assert.throws(() => localResearchBase('https://external.example/api/v1', 'http://127.0.0.1:3000'), /local-only/);
+    assert.throws(() => localResearchBase('http://127.0.0.1:8000/api/v1', 'https://external.example'), /local-only/);
+    process.env.NEXT_PUBLIC_API_URL = 'https://external.example/api/v1';
+    await assert.rejects(researchApi.save({ ...values, reviewed_public_business_record: true }), /local-only/);
+    assert.equal(traces.length, 0);
+    process.env.NEXT_PUBLIC_API_URL = 'http://127.0.0.1:8000/api/v1';
+    await act(async () => root.render(React.createElement(ResearchQueue)));
+    assert.match(document.body.textContent, /No reviewed research recorded yet/);
+    assert.equal(document.querySelector('button[type=submit]').disabled, true);
+    await fill(values);
+    assert.equal(document.querySelector('button[type=submit]').disabled, false);
+    await submit();
+    assert.match(document.querySelector('[role=status]').textContent, /Saved to the local review queue/);
+    assert.equal(records().length, 1);
+    for (const value of Object.values(values)) assert.ok(document.body.textContent.includes(value), value);
+    assert.match(records()[0].textContent, /Needs review/);
+    assert.equal(field('name').value, '');
+    assert.equal(traces.at(-1).body.reviewed_public_business_record, true);
+    assert.ok(!('lead_score' in traces.at(-1).body));
+    await fill(values);
+    await submit();
+    assert.match(document.querySelector('[role=status]').textContent, /no duplicate was created/);
+    assert.equal(records().length, 1);
+    await fill({ ...values, observation: 'New observation that must not overwrite the existing record.' });
+    await submit();
+    assert.match(document.querySelector('[role=alert]').textContent, /Nothing was overwritten/);
+    assert.equal(field('observation').value, 'New observation that must not overwrite the existing record.');
+    assert.equal(records().length, 1);
+    assert.ok(records()[0].textContent.includes(values.observation));
+    await act(async () => change('source_url', 'https://workshop.example/path?token=fiction'));
+    await submit();
+    assert.match(document.querySelector('[role=alert]').textContent, /Public evidence page/);
+    assert.equal(field('source_url').value, 'https://workshop.example/path?token=fiction');
+    await act(async () => document.querySelector('button[type=button]').click());
+    assert.equal(records().length, 1);
+    assert.ok(records()[0].textContent.includes(values.source_url));
+    assert.equal(bridge('GET', '/api/v1/leads').data.total, 0);
+    assert.ok(traces.every(trace => trace.route === '/api/v1/research-candidates'));
+  } finally {
+    await act(async () => root.unmount());
+    global.fetch = old.fetch;
+    if (old.api === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+    else process.env.NEXT_PUBLIC_API_URL = old.api;
+    dom.window.close();
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

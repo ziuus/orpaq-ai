@@ -1,0 +1,177 @@
+'use client';
+
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { researchApi, researchLabels, ResearchCandidate, ResearchInput } from '../../lib/research-api';
+
+const blank = (): ResearchInput => ({
+  name: '', location: '', category: '', source_url: '', observed_on: '',
+  observation: '', proposed_service: '', benefit_hypothesis: '',
+  contact_page_url: null, reviewed_public_business_record: false,
+});
+
+type TextField = Exclude<keyof ResearchInput, 'reviewed_public_business_record'>;
+const inputClass = 'premium-input w-full px-3 py-2.5 text-sm';
+const labelClass = 'block text-sm font-medium text-[var(--text-secondary)] space-y-1.5';
+
+function EvidenceValue({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div>
+      <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">{label}</dt>
+      <dd className="mt-1 text-sm whitespace-pre-wrap break-words">{value || 'Not supplied'}</dd>
+    </div>
+  );
+}
+
+export function ResearchQueue() {
+  const [form, setForm] = useState<ResearchInput>(blank);
+  const [records, setRecords] = useState<ResearchCandidate[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [listError, setListError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [notice, setNotice] = useState('');
+  const loadGeneration = useRef(0);
+  const saveInFlight = useRef(false);
+
+  const refresh = useCallback(async () => {
+    const generation = ++loadGeneration.current;
+    setLoading(true);
+    setListError('');
+    try {
+      const result = await researchApi.list();
+      if (generation === loadGeneration.current) {
+        setRecords(result);
+        setLoaded(true);
+      }
+    } catch (error) {
+      if (generation === loadGeneration.current) setListError(error instanceof Error ? error.message : 'Could not read local research.');
+    } finally {
+      if (generation === loadGeneration.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    return () => { loadGeneration.current += 1; };
+  }, [refresh]);
+
+  const change = (field: TextField, value: string) => {
+    setForm(previous => ({ ...previous, [field]: field === 'contact_page_url' && !value.trim() ? null : value }));
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saveInFlight.current || loading || !loaded || listError || !form.reviewed_public_business_record) return;
+    saveInFlight.current = true;
+    setSaving(true);
+    setSaveError('');
+    setNotice('');
+    try {
+      const result = await researchApi.save(form);
+      setRecords(previous => [result.candidate, ...previous.filter(item => item.id !== result.candidate.id)]
+        .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100));
+      setNotice(result.created ? 'Saved to the local review queue.' : 'Already saved; no duplicate was created.');
+      setForm(blank());
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Save was not confirmed.');
+    } finally {
+      saveInFlight.current = false;
+      setSaving(false);
+    }
+  };
+
+  const input = (field: TextField, type = 'text', optional = false, maxLength = 200) => (
+    <label className={labelClass}>
+      <span>{researchLabels[field]}{optional ? ' (optional)' : ''}</span>
+      <input name={field} type={type} value={form[field] ?? ''} required={!optional}
+        minLength={type === 'text' ? 2 : undefined} maxLength={type === 'date' ? undefined : maxLength}
+        onChange={event => change(field, event.target.value)} className={inputClass} />
+    </label>
+  );
+
+  const textarea = (field: 'observation' | 'proposed_service' | 'benefit_hypothesis', placeholder: string) => (
+    <label className={labelClass}>
+      <span>{researchLabels[field]}</span>
+      <textarea name={field} value={form[field]} onChange={event => change(field, event.target.value)}
+        required minLength={10} maxLength={1200} rows={3} placeholder={placeholder} className={inputClass + ' resize-y'} />
+    </label>
+  );
+
+  return (
+    <section id="manual-research" aria-labelledby="research-title" className="surface-card p-5 md:p-8 mb-8">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4 mb-6">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent-primary)]">Local qualification</p>
+          <h2 id="research-title" className="mt-1 text-2xl font-bold tracking-tight">Evidence review queue</h2>
+          <p className="mt-2 text-sm max-w-2xl text-[var(--text-secondary)]">
+            Record what you personally verified about a public business, the service you could offer, and why it may help.
+            This queue does not score leads, discover businesses, or send outreach.
+          </p>
+        </div>
+        <button type="button" onClick={() => void refresh()} disabled={loading || saving}
+          className="px-4 py-2 rounded-lg border border-[var(--border-color)] text-sm disabled:opacity-50 self-start">
+          {loading ? 'Loading…' : 'Refresh research'}
+        </button>
+      </div>
+      {listError && <p role="alert" className="mb-4 p-3 rounded-lg border border-[var(--danger)] text-sm">{listError}</p>}
+      <form onSubmit={submit} className="space-y-4" aria-label="Record reviewed public business">
+        <fieldset disabled={saving} className="space-y-4 min-w-0">
+          <legend className="sr-only">Manual research evidence</legend>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {input('name')}{input('location')}{input('category')}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {input('source_url', 'url', false, 2048)}{input('contact_page_url', 'url', true, 2048)}
+            {input('observed_on', 'date')}
+          </div>
+          {textarea('observation', 'Describe a specific public page or process you observed.')}
+          {textarea('proposed_service', 'Suggest a concrete improvement for that process.')}
+          {textarea('benefit_hypothesis', 'Explain how it might reduce work, costs or customer friction, without promising results.')}
+          <label className="flex items-start gap-3 text-sm leading-relaxed">
+            <input type="checkbox" name="reviewed_public_business_record" checked={form.reviewed_public_business_record}
+              required onChange={event => setForm(previous => ({ ...previous, reviewed_public_business_record: event.target.checked }))}
+              className="mt-1 accent-[var(--accent-primary)]" />
+            <span>I personally reviewed this public organization record. No private personal details or unverified contact information are included.</span>
+          </label>
+        </fieldset>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={saving || loading || !loaded || Boolean(listError) || !form.reviewed_public_business_record}
+            className="btn-primary px-4 py-2.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed">
+            {saving ? 'Saving…' : 'Save for review'}
+          </button>
+          <span className="text-xs text-[var(--text-secondary)]">Stored in local SQLite · No outreach</span>
+        </div>
+        {saveError && <p role="alert" className="p-3 border border-[var(--danger)] rounded-lg text-sm">{saveError}</p>}
+        {notice && <p role="status" className="p-3 border border-[var(--accent-primary)] rounded-lg text-sm">{notice}</p>}
+      </form>
+
+      <div className="mt-8 border-t border-[var(--border-color)] pt-6">
+        <h3 className="text-lg font-semibold">Recent research <span className="text-sm font-normal text-[var(--text-secondary)]">({records.length} shown)</span></h3>
+        {loading && <p role="status" className="mt-3 text-sm text-[var(--text-secondary)]">Reading local records…</p>}
+        {!loading && !listError && loaded && !records.length && <p className="mt-3 text-sm text-[var(--text-secondary)]">No reviewed research recorded yet.</p>}
+        <div className="mt-4 grid grid-cols-1 xl:grid-cols-2 gap-4">
+          {records.map(record => (
+            <article key={record.id} className="min-w-0 rounded-xl border border-[var(--border-color)] p-4 bg-[var(--bg-primary)]">
+              <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                <div className="min-w-0">
+                  <h4 className="font-semibold break-words">{record.name}</h4>
+                  <p className="text-sm text-[var(--text-secondary)] break-words">{record.category} · {record.location}</p>
+                </div>
+                <span className="badge border border-[var(--accent-primary)] text-[var(--accent-primary)]">Needs review</span>
+              </div>
+              <dl className="mt-4 space-y-3">
+                <EvidenceValue label="Observed on" value={record.observed_on} />
+                <EvidenceValue label="Public evidence page" value={record.source_url} />
+                <EvidenceValue label="Contact page (not a verified recipient)" value={record.contact_page_url} />
+                <EvidenceValue label="Observation" value={record.observation} />
+                <EvidenceValue label="Proposed service" value={record.proposed_service} />
+                <EvidenceValue label="Benefit hypothesis · not measured" value={record.benefit_hypothesis} />
+              </dl>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
