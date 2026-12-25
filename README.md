@@ -17,22 +17,55 @@
 
 The SQLite dashboard and scoring algorithm run locally. The current discovery endpoint delegates to a separately installed research worker; it is not bundled in this repository. The legacy API-provider discovery and website-analysis services may require external services and credentials. This checkout alone does not establish free, standalone discovery.
 
-## Quick start
+## Quick start: local manual research
+
+Start from a fresh checkout. Use two terminals and a local Python environment.
+The default SQLite file is `~/.orpaq/leads.db` (override with `SQLITE_PATH`).
+Do not open the legacy worker, audit or outreach actions merely to try the
+manual review queue.
+
+In the backend terminal (Python 3.12 tested):
 
 ```bash
-# 1. Start the backend
 cd backend
-python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-
-# 2. Start the frontend
-cd frontend
-npm run dev
-
-# 3. Discover leads
-python3 ~/.hermes/scripts/orpaq-research.py full "Kochi" "gyms" --max 20
+python3 -m venv venv
+venv/bin/python -m pip install -r requirements.txt
+bash run.sh
 ```
 
-Open http://localhost:3001 (frontend) or hit http://localhost:8000/api/v1 (API).
+In a separate frontend terminal, from the checkout root:
+
+```bash
+cd frontend
+npm ci --ignore-scripts
+bash run.sh
+```
+
+Open `http://127.0.0.1:3001` for the dashboard, or
+`http://127.0.0.1:8000/docs` for local API documentation. The launchers resolve
+their own locations and bind only to loopback; no Bun or author's home path
+is required. The backend launcher uses an active virtual environment, then
+a local `.venv` or `venv`, then the system Python. On a platform without Bash,
+run the equivalent commands from the respective directories:
+`python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` from your
+activated backend environment and
+`npm run dev -- --hostname 127.0.0.1 --port 3001` from the frontend.
+Those platform variants are documented, not device-tested.
+
+Manual review needs only the base requirements. Legacy browser audit imports
+its optional integration only when explicitly requested; if unavailable it
+fails rather than fabricating a result. No browser package, worker, model or
+API key is needed for local review. Do not use the legacy Docker Compose
+configuration for the local workflow; it has broader port publishing and is
+not covered by these safeguards. The existing login shim is not real
+authentication and should never be used with private credentials.
+
+Startup regressions with a clean venv and no browser package:
+
+```bash
+cd backend
+venv/bin/python -m unittest tests.test_local_startup tests.test_manual_research tests.test_pipeline_status -v
+```
 
 ### Local research worker contract
 

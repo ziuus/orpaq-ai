@@ -1,21 +1,33 @@
+from __future__ import annotations
+
 import asyncio
 import base64
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
+from tempfile import gettempdir
 import httpx
-from playwright.async_api import async_playwright, Browser, Page
+if TYPE_CHECKING:
+    from playwright.async_api import Browser, Playwright
 from app.config import settings
 
 class WebsiteAnalysisService:
     def __init__(self):
-        self.playwright: Optional[async_playwright] = None
+        self.playwright: Optional[Playwright] = None
         self.browser: Optional[Browser] = None
-        self.screenshot_dir = Path("/tmp/orpaq-ai/screenshots")
-        self.screenshot_dir.mkdir(parents=True, exist_ok=True)
+        self.screenshot_dir = Path(gettempdir()) / "orpaq-ai" / "screenshots"
 
     async def init_browser(self):
         if not self.playwright:
+            # The local research dashboard is usable without this optional
+            # legacy browser integration. Import only for explicit audit work.
+            try:
+                from playwright.async_api import async_playwright
+            except ModuleNotFoundError as exc:
+                if exc.name != "playwright" and not (exc.name or "").startswith("playwright."):
+                    raise
+                raise RuntimeError("Legacy browser audit is unavailable; manual research does not need it") from None
+            self.screenshot_dir.mkdir(parents=True, exist_ok=True)
             self.playwright = await async_playwright().start()
             self.browser = await self.playwright.chromium.launch(
                 headless=True, args=["--no-sandbox", "--disable-setuid-sandbox"]
