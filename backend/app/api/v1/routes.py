@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response, Request, Depends
 from fastapi.responses import StreamingResponse
 from typing import Optional, Any
 from app.models.schemas import (
@@ -14,6 +14,7 @@ from app.models.schemas import (
     BatchAuditResponse,
     BatchAuditStatusResponse,
 )
+from app.models.research import ManualResearchCreate
 from app.services.database import db
 from app.services import database as database_module
 from app.services.audit_queue import audit_queue
@@ -26,6 +27,8 @@ import subprocess
 import threading
 import httpx
 from pathlib import Path
+import ipaddress
+from urllib.parse import urlsplit
 
 RESEARCH_SCRIPT = str(Path.home() / ".hermes" / "scripts" / "orpaq-research.py")
 
@@ -35,6 +38,47 @@ router = APIRouter()
 @router.get("/health")
 async def health_check():
     return {"status": "healthy", "service": "orpaq-ai"}
+
+
+def require_local_research_request(request: Request):
+    """Additional local-only guard, not an authentication system."""
+    def local_host(host: Optional[str]) -> bool:
+        if host == "localhost":
+            return True
+        try:
+            return bool(host and ipaddress.ip_address(host).is_loopback)
+        except ValueError:
+            return False
+
+    # Check the actual request peer as exposed by ASGI, Host and browser Origin.
+    # Never expose this API through a proxy or trust injected forwarding headers.
+    try:
+        host = urlsplit("//" + request.headers.get("host", "")).hostname
+        origin = request.headers.get("origin")
+        origin_parts = urlsplit(origin) if origin else None
+    except ValueError:
+        raise HTTPException(status_code=403, detail="Local research only")
+    if (not request.client or not local_host(request.client.host) or not local_host(host) or
+            (origin_parts is not None and
+             (origin_parts.scheme not in ("http", "https") or not local_host(origin_parts.hostname)))):
+        raise HTTPException(status_code=403, detail="Local research only")
+
+
+@router.post("/research-candidates", status_code=201, dependencies=[Depends(require_local_research_request)])
+async def create_research_candidate(request: ManualResearchCreate, response: Response):
+    try:
+        candidate, inserted = db.create_research_candidate(request.model_dump(mode="json"))
+    except ValueError:
+        raise HTTPException(status_code=409, detail="Candidate already exists with different research")
+    if not inserted:
+        response.status_code = 200
+    return candidate
+
+
+@router.get("/research-candidates", dependencies=[Depends(require_local_research_request)])
+async def list_research_candidates(limit: int = Query(100, ge=1, le=500)):
+    candidates = db.get_research_candidates(limit)
+    return {"total": len(candidates), "candidates": candidates}
 
 
 @router.post("/fetch-businesses")

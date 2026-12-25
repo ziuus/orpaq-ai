@@ -2,6 +2,7 @@ import sqlite3
 import json
 import threading
 import uuid
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -114,6 +115,13 @@ class Database:
                 updated_at TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS manual_research_candidates (
+                id TEXT PRIMARY KEY,
+                identity TEXT NOT NULL UNIQUE,
+                record_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_businesses_location ON businesses(location);
             CREATE INDEX IF NOT EXISTS idx_businesses_category ON businesses(category);
             CREATE INDEX IF NOT EXISTS idx_analyses_business ON analyses(business_id);
@@ -137,6 +145,44 @@ class Database:
 
     def _rows_to_list(self, rows: list[sqlite3.Row]) -> list[dict]:
         return [dict(r) for r in rows]
+
+    # Manual research stays separate from scored leads and sending workflows.
+    def create_research_candidate(self, data: dict) -> tuple[dict, bool]:
+        def normalize(value: str) -> str:
+            return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+        identity = json.dumps([normalize(data["name"]), normalize(data["location"])], ensure_ascii=False)
+        payload = json.dumps(data, sort_keys=True, ensure_ascii=False)
+        with self._lock:
+            row_id = self._new_id()
+            created_at = self._now()
+            inserted = self.conn.execute(
+                """INSERT INTO manual_research_candidates (id, identity, record_json, created_at)
+                   VALUES (?, ?, ?, ?) ON CONFLICT(identity) DO NOTHING""",
+                (row_id, identity, payload, created_at),
+            ).rowcount == 1
+            self.conn.commit()
+            row = self.conn.execute(
+                "SELECT * FROM manual_research_candidates WHERE identity=?", (identity,)
+            ).fetchone()
+            if not inserted and row["record_json"] != payload:
+                raise ValueError("An existing candidate has this business name and location")
+            return self._research_candidate(row), inserted
+
+    def _research_candidate(self, row: sqlite3.Row) -> dict:
+        return {
+            **json.loads(row["record_json"]),
+            "id": row["id"],
+            "created_at": row["created_at"],
+            "status": "needs_review",
+        }
+
+    def get_research_candidates(self, limit: int = 100) -> list[dict]:
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM manual_research_candidates ORDER BY created_at DESC, id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [self._research_candidate(row) for row in rows]
 
     # ─── Business CRUD ───────────────────────────────────────────────
 

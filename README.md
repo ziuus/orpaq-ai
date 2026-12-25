@@ -62,6 +62,54 @@ durable restart/reconciliation is not implemented by this change. The current
 API has no effective server-side authentication and should not be exposed to
 untrusted networks.
 
+### Manual evidence-based research (offline)
+
+Use the local API documentation at `http://127.0.0.1:8000/docs` after
+starting the backend on loopback. This separate review queue needs no discovery
+worker, model, website visit or external service. Submit only public
+**organization-level records you have personally reviewed**, not personal
+names, phone numbers, addresses or individual email accounts. Example below
+uses fictional data and reserved example domains:
+
+```json
+{
+  "name": "Fixture Workshop",
+  "location": "Fixture City",
+  "category": "repair",
+  "source_url": "https://workshop.example/services",
+  "observed_on": "2026-01-02",
+  "observation": "Service page lists repair options without a quote request form.",
+  "proposed_service": "Structured quote request form",
+  "benefit_hypothesis": "May reduce repetitive calls by collecting job details upfront.",
+  "contact_page_url": "https://workshop.example/contact",
+  "reviewed_public_business_record": true
+}
+```
+
+- POST `/api/v1/research-candidates` → 201 for a new candidate, 200 for an
+  exact normalized retry, 409 for conflicting research sharing the normalized
+  business name/location (use a distinct branch location when appropriate).
+- GET `/api/v1/research-candidates?limit=100` → recent stored candidates.
+- URLs are not fetched or DNS-verified. Use clean canonical public pages with
+  no credentials, query strings, fragments, IPs or local hosts. An optional
+  contact page is a reference, not a verified recipient. No raw email/phone
+  fields are accepted. Free-text evidence relies on the reviewer's attestation;
+  this is not automatic PII detection or factual verification.
+- Every record is labeled `needs_review`; benefit is a hypothesis rather than
+  a measured result. The queue never scores, generates messages, sends
+  outreach, or adds to the existing lead/pipeline statistics. It is not a
+  CRM, does not deduplicate against legacy leads, and has no edit/delete UI.
+- Keep the unauthenticated backend on loopback, never proxy it to other users.
+  The new routes additionally reject non-loopback peers/hosts and external
+  browser origins; this is not a general authentication boundary.
+
+Offline tests, with synthetic SQLite only:
+
+```bash
+cd backend
+python -m unittest tests.test_manual_research tests.test_pipeline_status -v
+```
+
 ## Tech Stack
 
 - **Backend**: FastAPI + SQLite
