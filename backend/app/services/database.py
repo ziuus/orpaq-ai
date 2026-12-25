@@ -486,6 +486,27 @@ class Database:
         self.conn.execute(f"UPDATE pipeline_runs SET {set_clause} WHERE id = ?", values)
         self.conn.commit()
 
+    def finish_pipeline_run(self, run_id: str, failure: Optional[str] = None):
+        """Finalize only this run; zero process exit cannot imply discovery success."""
+        with self._lock:
+            now = self._now()
+            row = self.conn.execute(
+                "SELECT status, errors FROM pipeline_runs WHERE id=?", (run_id,)
+            ).fetchone()
+            if row is None:
+                raise RuntimeError("Pipeline run record is missing")
+            status = row["status"]
+            errors = row["errors"]
+            if failure is not None:
+                status, errors = "failed", failure
+            elif status not in ("completed", "failed"):
+                status, errors = "failed", "Research worker did not acknowledge this run"
+            self.conn.execute(
+                "UPDATE pipeline_runs SET status=?, errors=?, completed_at=?, updated_at=? WHERE id=?",
+                (status, errors, now, now, run_id),
+            )
+            self.conn.commit()
+
     def get_pipeline_runs(self, limit: int = 20) -> list[dict]:
         cur = self.conn.execute(
             "SELECT * FROM pipeline_runs ORDER BY started_at DESC LIMIT ?", (limit,)

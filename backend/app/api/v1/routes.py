@@ -15,14 +15,15 @@ from app.models.schemas import (
     BatchAuditStatusResponse,
 )
 from app.services.database import db
+from app.services import database as database_module
 from app.services.audit_queue import audit_queue
 import csv
 import io
 import json
+import os
 import sys
 import subprocess
 import threading
-import uuid
 import httpx
 from pathlib import Path
 
@@ -175,46 +176,46 @@ async def run_pipeline(request: RunPipelineRequest):
     Run the full lead research pipeline via the Hermes research engine.
     Launches in background thread; create a pipeline_run record immediately.
     """
-    run_id = str(uuid.uuid4())
-    now_str = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+    if not Path(RESEARCH_SCRIPT).is_file():
+        raise HTTPException(status_code=503, detail="Local research worker is not installed")
 
-    # Create pipeline run record
     try:
-        db.conn.execute(
-            "INSERT INTO pipeline_runs (id, location, category, status, started_at) VALUES (?,?,?,?,?)",
-            (run_id, request.location, request.category, "running", now_str),
-        )
-        db.conn.commit()
-    except:
-        pass
+        run_id = db.create_pipeline_run(request.location, request.category)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Could not record pipeline run")
+
+    def finish_failed(message: str):
+        db.finish_pipeline_run(run_id, failure=message)
 
     def run_in_background():
         try:
-            import sys as _sys
+            # Use the same configured SQLite file as this API. The independently
+            # installed worker must honor SQLITE_PATH and the supplied run ID.
             result = subprocess.run(
-                [_sys.executable or "python3", RESEARCH_SCRIPT, "full",
+                [sys.executable or "python3", RESEARCH_SCRIPT, "full",
                  request.location, request.category, "--max", str(request.limit or 20),
                  "--run-id", run_id],
                 capture_output=True, text=True, timeout=300,
+                env={**os.environ, "SQLITE_PATH": str(database_module.DB_PATH.resolve())},
             )
-            # Update pipeline run status
-            db.conn.execute(
-                "UPDATE pipeline_runs SET status=?, completed_at=? WHERE id=?",
-                ("completed", __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(), run_id),
-            )
-            db.conn.commit()
-        except Exception as e:
-            try:
-                db.conn.execute(
-                    "UPDATE pipeline_runs SET status=?, errors=?, completed_at=? WHERE id=?",
-                    ("failed", str(e)[:500], __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(), run_id),
-                )
-                db.conn.commit()
-            except:
-                pass
+            if result.returncode != 0:
+                finish_failed(f"Research worker exited with code {result.returncode}")
+                return
+            # A zero exit code alone is not a receipt for a discovery run.
+            # The worker must acknowledge this specific run in SQLite.
+            db.finish_pipeline_run(run_id)
+        except subprocess.TimeoutExpired:
+            finish_failed("Research worker timed out")
+        except Exception:
+            # Avoid forwarding worker output / environment secrets to the API.
+            finish_failed("Research worker could not finish")
 
     thread = threading.Thread(target=run_in_background, daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except Exception:
+        finish_failed("Research worker could not start")
+        raise HTTPException(status_code=503, detail="Could not start research worker")
 
     return {
         "run_id": run_id,
