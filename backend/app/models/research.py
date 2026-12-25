@@ -5,7 +5,7 @@ import re
 from typing import Annotated
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
 EvidenceText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1200)]
@@ -84,3 +84,8 @@ class ManualResearchCreate(BaseModel):
         if value is not True:
             raise ValueError("A reviewed public organization record is required")
         return value
+
+
+class ManualResearchCorrection(ManualResearchCreate):
+    # Keep the revision explicit and JSON-safe, never infer the latest version.
+    expected_revision: Annotated[int, Field(ge=1, le=9007199254740991)]

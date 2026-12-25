@@ -14,7 +14,7 @@ from app.models.schemas import (
     BatchAuditResponse,
     BatchAuditStatusResponse,
 )
-from app.models.research import ManualResearchCreate
+from app.models.research import ManualResearchCreate, ManualResearchCorrection
 from app.services.database import db
 from app.services import database as database_module
 from app.services.audit_queue import audit_queue
@@ -29,6 +29,7 @@ import httpx
 from pathlib import Path
 import ipaddress
 from urllib.parse import urlsplit
+from uuid import UUID
 
 RESEARCH_SCRIPT = str(Path.home() / ".hermes" / "scripts" / "orpaq-research.py")
 
@@ -73,6 +74,19 @@ async def create_research_candidate(request: ManualResearchCreate, response: Res
     if not inserted:
         response.status_code = 200
     return candidate
+
+
+@router.put("/research-candidates/{candidate_id}", dependencies=[Depends(require_local_research_request)])
+async def correct_research_candidate(candidate_id: UUID, request: ManualResearchCorrection):
+    try:
+        return db.correct_research_candidate(
+            str(candidate_id), request.expected_revision,
+            request.model_dump(mode="json", exclude={"expected_revision"}),
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Research candidate not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 
 @router.get("/research-candidates", dependencies=[Depends(require_local_research_request)])

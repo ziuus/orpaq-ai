@@ -114,8 +114,51 @@ test('local evidence form round trips actual API, exact retry and conflict; no s
     await act(async () => document.querySelector('button[type=button]').click());
     assert.equal(records().length, 1);
     assert.ok(records()[0].textContent.includes(values.source_url));
+    const button = text => [...document.querySelectorAll('button')].find(item => item.textContent.trim() === text);
+    await act(async () => button('Discard draft').click());
+    await act(async () => button('Correct evidence').click());
+    assert.equal(field('name').readOnly, true);
+    assert.equal(field('location').readOnly, true);
+    assert.equal(field('reviewed_public_business_record').checked, false);
+    assert.equal(document.querySelector('button[type=submit]').disabled, true);
+    const correction = 'New local observation: quote form appeared but callback time is unclear.';
+    await fill({ observation: correction });
+    await submit();
+    assert.match(document.querySelector('[role=status]').textContent, /Correction saved/);
+    assert.match(records()[0].textContent, /Revision 2/);
+    assert.ok(records()[0].textContent.includes(correction));
+    const update = traces.at(-1);
+    assert.equal(update.method, 'PUT');
+    assert.equal(update.body.expected_revision, 1);
+    assert.equal(update.body.reviewed_public_business_record, true);
+
+    // Another local tab publishes a correction after this form captured v2.
+    await act(async () => button('Correct evidence').click());
+    const rival = 'Another reviewed local observation from a second editor.';
+    const external = bridge('PUT', update.route, {
+      ...values, observation: rival, reviewed_public_business_record: true, expected_revision: 2,
+    });
+    assert.equal(external.status, 200);
+    assert.equal(external.data.revision, 3);
+    const stale = 'My stale correction should not overwrite the second editor.';
+    await fill({ observation: stale });
+    await submit();
+    assert.match(document.querySelector('[role=alert]').textContent, /Correction conflict.*Nothing was overwritten/);
+    assert.equal(field('observation').value, stale);
+    assert.equal(traces.at(-1).body.expected_revision, 2);
+    await act(async () => button('Refresh research').click());
+    assert.match(records()[0].textContent, /Revision 3/);
+    assert.ok(records()[0].textContent.includes(rival));
+    assert.equal(field('observation').value, stale);
+    await act(async () => button('Discard correction draft').click());
+    await act(async () => button('Correct evidence').click());
+    assert.match(document.querySelector('[role=status]').textContent, /revision 3/);
+    assert.equal(field('observation').value, rival);
+    assert.equal(field('reviewed_public_business_record').checked, false);
+
     assert.equal(bridge('GET', '/api/v1/leads').data.total, 0);
-    assert.ok(traces.every(trace => trace.route === '/api/v1/research-candidates'));
+    assert.ok(traces.every(trace => trace.route === '/api/v1/research-candidates'
+      || (/^\/api\/v1\/research-candidates\/[0-9a-f-]{36}$/.test(trace.route) && trace.method === 'PUT')));
   } finally {
     await act(async () => root.unmount());
     global.fetch = old.fetch;

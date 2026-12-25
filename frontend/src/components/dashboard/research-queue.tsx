@@ -31,6 +31,7 @@ export function ResearchQueue() {
   const [listError, setListError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [notice, setNotice] = useState('');
+  const [editing, setEditing] = useState<{ id: string; revision: number } | null>(null);
   const loadGeneration = useRef(0);
   const saveInFlight = useRef(false);
 
@@ -60,6 +61,28 @@ export function ResearchQueue() {
     setForm(previous => ({ ...previous, [field]: field === 'contact_page_url' && !value.trim() ? null : value }));
   };
 
+  const hasDraft = Object.values(form).some(value => typeof value === 'string' ? value.trim().length > 0 : value === true);
+  const discardDraft = () => {
+    setForm(blank());
+    setEditing(null);
+    setSaveError('');
+    setNotice('');
+  };
+  const startCorrection = (record: ResearchCandidate) => {
+    if (editing || hasDraft || saving || loading) return;
+    setEditing({ id: record.id, revision: record.revision });
+    setForm({
+      name: record.name, location: record.location, category: record.category,
+      source_url: record.source_url, contact_page_url: record.contact_page_url,
+      observed_on: record.observed_on, observation: record.observation,
+      proposed_service: record.proposed_service, benefit_hypothesis: record.benefit_hypothesis,
+      reviewed_public_business_record: false,
+    });
+    setSaveError('');
+    setNotice('');
+    document.getElementById('manual-research')?.scrollIntoView?.({ block: 'start' });
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saveInFlight.current || loading || !loaded || listError || !form.reviewed_public_business_record) return;
@@ -68,11 +91,14 @@ export function ResearchQueue() {
     setSaveError('');
     setNotice('');
     try {
-      const result = await researchApi.save(form);
+      const result = editing
+        ? { candidate: await researchApi.correct(editing.id, editing.revision, form), created: false }
+        : await researchApi.save(form);
       setRecords(previous => [result.candidate, ...previous.filter(item => item.id !== result.candidate.id)]
         .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100));
-      setNotice(result.created ? 'Saved to the local review queue.' : 'Already saved; no duplicate was created.');
+      setNotice(editing ? 'Correction saved. This record still needs review.' : result.created ? 'Saved to the local review queue.' : 'Already saved; no duplicate was created.');
       setForm(blank());
+      setEditing(null);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Save was not confirmed.');
     } finally {
@@ -85,6 +111,7 @@ export function ResearchQueue() {
     <label className={labelClass}>
       <span>{researchLabels[field]}{optional ? ' (optional)' : ''}</span>
       <input name={field} type={type} value={form[field] ?? ''} required={!optional}
+        readOnly={Boolean(editing && (field === 'name' || field === 'location'))}
         minLength={type === 'text' ? 2 : undefined} maxLength={type === 'date' ? undefined : maxLength}
         onChange={event => change(field, event.target.value)} className={inputClass} />
     </label>
@@ -115,7 +142,10 @@ export function ResearchQueue() {
         </button>
       </div>
       {listError && <p role="alert" className="mb-4 p-3 rounded-lg border border-[var(--danger)] text-sm">{listError}</p>}
-      <form onSubmit={submit} className="space-y-4" aria-label="Record reviewed public business">
+      <form onSubmit={submit} className="space-y-4" aria-label={editing ? 'Correct reviewed public business' : 'Record reviewed public business'}>
+        {editing && <p role="status" className="p-3 rounded-lg border border-[var(--accent-primary)] text-sm">
+          Correcting {form.name} · revision {editing.revision}. Business name and location stay fixed; review the current evidence again.
+        </p>}
         <fieldset disabled={saving} className="space-y-4 min-w-0">
           <legend className="sr-only">Manual research evidence</legend>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -138,8 +168,12 @@ export function ResearchQueue() {
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={saving || loading || !loaded || Boolean(listError) || !form.reviewed_public_business_record}
             className="btn-primary px-4 py-2.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed">
-            {saving ? 'Saving…' : 'Save for review'}
+            {saving ? 'Saving…' : editing ? 'Save correction' : 'Save for review'}
           </button>
+          {(editing || hasDraft) && <button type="button" onClick={discardDraft} disabled={saving}
+            className="px-4 py-2 rounded-lg border border-[var(--border-color)] text-sm disabled:opacity-50">
+            {editing ? 'Discard correction draft' : 'Discard draft'}
+          </button>}
           <span className="text-xs text-[var(--text-secondary)]">Stored in local SQLite · No outreach</span>
         </div>
         {saveError && <p role="alert" className="p-3 border border-[var(--danger)] rounded-lg text-sm">{saveError}</p>}
@@ -158,7 +192,14 @@ export function ResearchQueue() {
                   <h4 className="font-semibold break-words">{record.name}</h4>
                   <p className="text-sm text-[var(--text-secondary)] break-words">{record.category} · {record.location}</p>
                 </div>
-                <span className="badge border border-[var(--accent-primary)] text-[var(--accent-primary)]">Needs review</span>
+                <div className="flex flex-col items-start gap-2">
+                  <span className="badge border border-[var(--accent-primary)] text-[var(--accent-primary)]">Needs review</span>
+                  <span className="text-xs text-[var(--text-secondary)]">Revision {record.revision}</span>
+                  <button type="button" onClick={() => startCorrection(record)} disabled={Boolean(editing) || hasDraft || saving || loading}
+                    className="px-3 py-1.5 border border-[var(--border-color)] rounded-lg text-sm disabled:opacity-50">
+                    Correct evidence
+                  </button>
+                </div>
               </div>
               <dl className="mt-4 space-y-3">
                 <EvidenceValue label="Observed on" value={record.observed_on} />
