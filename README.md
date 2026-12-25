@@ -64,8 +64,16 @@ untrusted networks.
 
 ### Manual evidence-based research (offline)
 
-Use the local API documentation at `http://127.0.0.1:8000/docs` after
-starting the backend on loopback. This separate review queue needs no discovery
+The dashboard now includes an **Evidence review queue** above the existing
+scored-lead and discovery sections. Start both processes bound to loopback.
+For example, run `npm run dev -- --hostname 127.0.0.1 --port 3001` in
+`frontend` and the backend's loopback Uvicorn command above. Open
+`http://127.0.0.1:3001`; the manual form records evidence locally and shows
+recent saved candidates. A duplicate retry is identified separately; a conflict
+or invalid record leaves the form intact. Empty, unavailable and loading states
+are shown explicitly. The research client refuses remote dashboard/API origins,
+credentials and redirects. No evidence URLs are loaded automatically.
+The API documentation remains at `http://127.0.0.1:8000/docs`. This separate review queue needs no discovery
 worker, model, website visit or external service. Submit only public
 **organization-level records you have personally reviewed**, not personal
 names, phone numbers, addresses or individual email accounts. Example below
@@ -98,7 +106,7 @@ uses fictional data and reserved example domains:
 - Every record is labeled `needs_review`; benefit is a hypothesis rather than
   a measured result. The queue never scores, generates messages, sends
   outreach, or adds to the existing lead/pipeline statistics. It is not a
-  CRM, does not deduplicate against legacy leads, and has no edit/delete UI.
+  CRM, does not deduplicate against legacy leads, and does not offer record edits/deletion yet.
 - Keep the unauthenticated backend on loopback, never proxy it to other users.
   The new routes additionally reject non-loopback peers/hosts and external
   browser origins; this is not a general authentication boundary.
@@ -109,6 +117,25 @@ Offline tests, with synthetic SQLite only:
 cd backend
 python -m unittest tests.test_manual_research tests.test_pipeline_status -v
 ```
+
+Browserless UI-to-API regression (requires the backend's Python dependencies
+and Node/npm). The DOM harness is test-only and separate from the app dependency
+tree; the test bridges directly to local FastAPI ASGI using stdin/stdout, with
+temporary SQLite, no HTTP listener, no browser tools and no external requests:
+
+```bash
+cd frontend
+npm ci --ignore-scripts
+DOM_TEST_DIR="$(mktemp -d)"
+npm install --prefix "$DOM_TEST_DIR" --no-save --ignore-scripts jsdom@26.1.0
+NODE_PATH="$DOM_TEST_DIR/node_modules" node --test tests/research-queue.test.cjs
+```
+
+This test verifies form input, exact retry, conflict/validation errors and
+preserved values, saved evidence readback, local destination restrictions, and
+zero scored leads. It is an actual React DOM interaction test, not a visual
+browser or device-layout certification.
+
 
 ## Tech Stack
 

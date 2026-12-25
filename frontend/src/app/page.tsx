@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { leadsApi, Lead, LeadFilters } from '@/lib/api';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
+import { ResearchQueue } from '@/components/dashboard/research-queue';
 import { useAuth } from '@/lib/auth';
 
 export default function Dashboard() {
@@ -344,6 +345,8 @@ export default function Dashboard() {
       </header>
 
       <main className="max-w-7xl mx-auto px-6 py-8">
+        <ResearchQueue />
+
         {/* Stats Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           {statCards.map((card, index) => (
