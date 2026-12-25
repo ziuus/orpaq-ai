@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { ThemeProvider } from "@/lib/theme-context";
-import { AuthProvider } from "@/lib/auth";
+import { LocalWorkspaceGate } from "@/lib/local-workspace";
 
 export const metadata: Metadata = {
   title: "Orpaq AI - Lead Generation Dashboard",
@@ -16,11 +16,11 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
-        <AuthProvider>
+        <LocalWorkspaceGate>
           <ThemeProvider>
             {children}
           </ThemeProvider>
-        </AuthProvider>
+        </LocalWorkspaceGate>
       </body>
     </html>
   );

@@ -57,8 +57,11 @@ its optional integration only when explicitly requested; if unavailable it
 fails rather than fabricating a result. No browser package, worker, model or
 API key is needed for local review. Do not use the legacy Docker Compose
 configuration for the local workflow; it has broader port publishing and is
-not covered by these safeguards. The existing login shim is not real
-authentication and should never be used with private credentials.
+not covered by these safeguards. The dashboard opens directly as a local workspace; there is no account,
+password, sign-up or confirmation email. Old `/login` bookmarks show an
+explanation and a link to the local dashboard. The UI refuses to mount
+workspace data when either the page origin or configured API is not loopback.
+This is a local-use safeguard, not authentication; never proxy or share the app.
 
 Startup regressions with a clean venv and no browser package:
 
@@ -161,12 +164,13 @@ cd frontend
 npm ci --ignore-scripts
 DOM_TEST_DIR="$(mktemp -d)"
 npm install --prefix "$DOM_TEST_DIR" --no-save --ignore-scripts jsdom@26.1.0
-NODE_PATH="$DOM_TEST_DIR/node_modules" node --test tests/research-queue.test.cjs
+NODE_PATH="$DOM_TEST_DIR/node_modules" node --test tests/local-workspace.test.cjs tests/research-queue.test.cjs
 ```
 
-This test verifies form input, exact retry, conflict/validation errors and
-preserved values, saved evidence readback, local destination restrictions, and
-zero scored leads. It is an actual React DOM interaction test, not a visual
+These tests verify fresh dashboard access without login redirects, the former
+login bookmark without credential fields, nonlocal origin/configuration
+blocking before data requests, and the form round-trip with evidence persistence,
+exact retry, conflict/validation errors and zero scored leads. It is an actual React DOM interaction test, not a visual
 browser or device-layout certification.
 
 
