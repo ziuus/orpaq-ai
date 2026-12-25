@@ -119,7 +119,8 @@ class Database:
                 id TEXT PRIMARY KEY,
                 identity TEXT NOT NULL UNIQUE,
                 record_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 1
             );
 
             CREATE INDEX IF NOT EXISTS idx_businesses_location ON businesses(location);
@@ -130,7 +131,17 @@ class Database:
             CREATE INDEX IF NOT EXISTS idx_leads_score ON leads(lead_score);
             CREATE INDEX IF NOT EXISTS idx_pipeline_requests_status ON pipeline_requests(status);
         """)
-        self.conn.commit()
+        # Existing local installations predate revisions. Serialize the
+        # migration, preserve the stored evidence, and initialize revision 1.
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(manual_research_candidates)")}
+            if "revision" not in columns:
+                self.conn.execute("ALTER TABLE manual_research_candidates ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
 
     def _now(self) -> str:
         return datetime.now(timezone.utc).isoformat()
@@ -174,8 +185,40 @@ class Database:
             **json.loads(row["record_json"]),
             "id": row["id"],
             "created_at": row["created_at"],
+            "revision": row["revision"],
             "status": "needs_review",
         }
+
+    def correct_research_candidate(self, candidate_id: str, expected_revision: int, data: dict) -> dict:
+        payload = json.dumps(data, sort_keys=True, ensure_ascii=False)
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM manual_research_candidates WHERE id=?", (candidate_id,)
+            ).fetchone()
+            if row is None:
+                raise LookupError("Research candidate not found")
+            if row["revision"] != expected_revision:
+                raise ValueError("Research has changed; refresh and open the current revision")
+            current = json.loads(row["record_json"])
+            if data["name"] != current["name"] or data["location"] != current["location"]:
+                raise ValueError("Business name and location cannot change during evidence correction")
+            try:
+                updated = self.conn.execute(
+                    """UPDATE manual_research_candidates SET record_json=?, revision=revision+1
+                       WHERE id=? AND revision=?""",
+                    (payload, candidate_id, expected_revision),
+                ).rowcount
+                if updated != 1:
+                    raise ValueError("Research has changed; refresh and open the current revision")
+                # Read the exact committed revision inside the write transaction.
+                result = self._research_candidate(self.conn.execute(
+                    "SELECT * FROM manual_research_candidates WHERE id=?", (candidate_id,)
+                ).fetchone())
+                self.conn.commit()
+                return result
+            except Exception:
+                self.conn.rollback()
+                raise
 
     def get_research_candidates(self, limit: int = 100) -> list[dict]:
         with self._lock:

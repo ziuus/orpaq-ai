@@ -14,6 +14,7 @@ export interface ResearchInput {
 export interface ResearchCandidate extends ResearchInput {
   id: string;
   created_at: string;
+  revision: number;
   status: 'needs_review';
 }
 
@@ -50,7 +51,9 @@ function endpoint(): string {
     + '/research-candidates';
 }
 
-function errorMessage(status: number, data: unknown): string {
+function errorMessage(status: number, data: unknown, correction: boolean): string {
+  if (status === 409 && correction) return 'Correction conflict. Nothing was overwritten. Refresh research, discard this draft and open the current revision before making another correction.';
+  if (status === 404 && correction) return 'This research candidate no longer exists. Nothing was overwritten.';
   if (status === 409) return 'A record already exists for this business and location with different research. Nothing was overwritten. Check the existing candidate before changing your input.';
   if (status === 403) return 'Research is local-only. Check your dashboard and API addresses.';
   if (status === 422 && data && typeof data === 'object' && 'detail' in data && Array.isArray(data.detail)) {
@@ -72,14 +75,15 @@ function candidate(value: unknown): ResearchCandidate {
     'observation', 'proposed_service', 'benefit_hypothesis'] as const;
   if (!texts.every(field => typeof record[field] === 'string' && record[field]!.length > 0)
     || (record.contact_page_url !== null && typeof record.contact_page_url !== 'string')
+    || typeof record.revision !== 'number' || !Number.isSafeInteger(record.revision) || record.revision < 1
     || record.reviewed_public_business_record !== true || record.status !== 'needs_review') {
     throw new Error('Invalid research response. No successful save was confirmed.');
   }
   return record as ResearchCandidate;
 }
 
-async function request(options: RequestInit = {}): Promise<{ status: number; data: unknown }> {
-  const url = endpoint();
+async function request(options: RequestInit = {}, candidateId?: string): Promise<{ status: number; data: unknown }> {
+  const url = endpoint() + (candidateId ? "/" + encodeURIComponent(candidateId) : "");
   let response: Response;
   try {
     response = await fetch(url, {
@@ -89,7 +93,7 @@ async function request(options: RequestInit = {}): Promise<{ status: number; dat
     throw new Error('Local research API unavailable. Check the connection; no successful save was confirmed.');
   }
   const data: unknown = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(errorMessage(response.status, data));
+  if (!response.ok) throw new Error(errorMessage(response.status, data, Boolean(candidateId)));
   return { status: response.status, data };
 }
 
@@ -107,5 +111,16 @@ export const researchApi = {
     });
     if (status !== 200 && status !== 201) throw new Error('Unexpected local research response. No successful save was confirmed.');
     return { candidate: candidate(data), created: status === 201 };
+  },
+  async correct(id: string, expectedRevision: number, input: ResearchInput): Promise<ResearchCandidate> {
+    const { data, status } = await request({
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, expected_revision: expectedRevision }),
+    }, id);
+    const result = candidate(data);
+    if (status !== 200 || result.id !== id || result.revision !== expectedRevision + 1) {
+      throw new Error('Unexpected correction response. No successful save was confirmed.');
+    }
+    return result;
   },
 };

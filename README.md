@@ -67,7 +67,7 @@ Startup regressions with a clean venv and no browser package:
 
 ```bash
 cd backend
-venv/bin/python -m unittest tests.test_local_startup tests.test_manual_research tests.test_pipeline_status -v
+venv/bin/python -m unittest tests.test_local_startup tests.test_manual_research tests.test_pipeline_status tests.test_research_correction -v
 ```
 
 ### Local research worker contract
@@ -106,7 +106,8 @@ For example, run `npm run dev -- --hostname 127.0.0.1 --port 3001` in
 `frontend` and the backend's loopback Uvicorn command above. Open
 `http://127.0.0.1:3001`; the manual form records evidence locally and shows
 recent saved candidates. A duplicate retry is identified separately; a conflict
-or invalid record leaves the form intact. Empty, unavailable and loading states
+or invalid record leaves the form intact. Correct evidence on a saved record
+opens its current revision for explicit re-review. Empty, unavailable and loading states
 are shown explicitly. The research client refuses remote dashboard/API origins,
 credentials and redirects. No evidence URLs are loaded automatically.
 The API documentation remains at `http://127.0.0.1:8000/docs`. This separate review queue needs no discovery
@@ -133,7 +134,19 @@ uses fictional data and reserved example domains:
 - POST `/api/v1/research-candidates` → 201 for a new candidate, 200 for an
   exact normalized retry, 409 for conflicting research sharing the normalized
   business name/location (use a distinct branch location when appropriate).
-- GET `/api/v1/research-candidates?limit=100` → recent stored candidates.
+- GET `/api/v1/research-candidates?limit=100` → recent stored candidates,
+  including their integer `revision`.
+- PUT `/api/v1/research-candidates/{id}` → correction of current evidence. Send
+  the complete validated research input plus `expected_revision` from the
+  record you opened. The business name/location is immutable. A successful
+  correction increments the revision, keeps the same ID and original
+  creation time, and remains `needs_review`. A stale revision or different
+  identity returns 409 without changing the record; invalid evidence is 422,
+  unknown ID 404. Existing databases initialize old records at revision 1
+  without changing their evidence. Superseded evidence is not archived.
+  Refresh and reopen the latest revision after a conflict; the UI retains
+  your draft until you explicitly discard it. Re-review is required on every
+  correction. No delete operation is included.
 - URLs are not fetched or DNS-verified. Use clean canonical public pages with
   no credentials, query strings, fragments, IPs or local hosts. An optional
   contact page is a reference, not a verified recipient. No raw email/phone
@@ -142,7 +155,7 @@ uses fictional data and reserved example domains:
 - Every record is labeled `needs_review`; benefit is a hypothesis rather than
   a measured result. The queue never scores, generates messages, sends
   outreach, or adds to the existing lead/pipeline statistics. It is not a
-  CRM, does not deduplicate against legacy leads, and does not offer record edits/deletion yet.
+  CRM, does not deduplicate against legacy leads, and does not offer record deletion or revision history yet.
 - Keep the unauthenticated backend on loopback, never proxy it to other users.
   The new routes additionally reject non-loopback peers/hosts and external
   browser origins; this is not a general authentication boundary.
@@ -151,7 +164,7 @@ Offline tests, with synthetic SQLite only:
 
 ```bash
 cd backend
-python -m unittest tests.test_manual_research tests.test_pipeline_status -v
+python -m unittest tests.test_manual_research tests.test_pipeline_status tests.test_research_correction -v
 ```
 
 Browserless UI-to-API regression (requires the backend's Python dependencies
@@ -170,7 +183,10 @@ NODE_PATH="$DOM_TEST_DIR/node_modules" node --test tests/local-workspace.test.cj
 These tests verify fresh dashboard access without login redirects, the former
 login bookmark without credential fields, nonlocal origin/configuration
 blocking before data requests, and the form round-trip with evidence persistence,
-exact retry, conflict/validation errors and zero scored leads. It is an actual React DOM interaction test, not a visual
+exact retry, correction, stale conflict/validation errors with preserved
+draft, and zero scored leads. Separate backend tests race two writes to
+one revision, verify migration and prevent an old revision from becoming valid
+after evidence is reverted. It is an actual React DOM interaction test, not a visual
 browser or device-layout certification.
 
 
