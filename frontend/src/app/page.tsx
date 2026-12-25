@@ -1,22 +1,18 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 import { 
   Download, RefreshCw, Play, Loader2, Search, Filter, 
   ChevronDown, ChevronUp, Trash2, Mail, ExternalLink,
   Target, Zap, TrendingUp, Users, Sparkles, ArrowRight,
-  LayoutGrid, List, MapPin, Building2, Phone, Globe, LogOut, SearchIcon,
+  LayoutGrid, List, MapPin, Building2, Phone, Globe, SearchIcon,
   ChevronRight, Copy, Check
 } from 'lucide-react';
 import { leadsApi, Lead, LeadFilters } from '@/lib/api';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { ResearchQueue } from '@/components/dashboard/research-queue';
-import { useAuth } from '@/lib/auth';
 
 export default function Dashboard() {
-  const { user, signOut } = useAuth();
-  const router = useRouter();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [stats, setStats] = useState({ total: 0, hot: 0, medium: 0, low: 0 });
   const [loading, setLoading] = useState(true);
@@ -28,11 +24,6 @@ export default function Dashboard() {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [showFilters, setShowFilters] = useState(false);
 
-  useEffect(() => {
-    if (user === null) {
-      router.push('/login');
-    }
-  }, [user, router]);
   
   // Filter states
   const [search, setSearch] = useState('');
@@ -317,13 +308,7 @@ export default function Dashboard() {
             </div>
             
             <div className="flex items-center gap-3">
-              <span className="text-sm text-[var(--text-muted)]">{user?.email}</span>
-              <button
-                onClick={() => signOut()}
-                className="p-2 rounded-lg hover:bg-[var(--bg-secondary)] border border-transparent hover:border-[var(--border-color)] transition-all"
-              >
-                <LogOut className="w-4 h-4 text-[var(--text-secondary)]" />
-              </button>
+              <span className="text-xs text-[var(--text-secondary)]" title="This is a local workspace, not an authenticated account">Local workspace · No account</span>
               <ThemeToggle />
               <button
                 onClick={() => loadData()}
