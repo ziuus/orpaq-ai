@@ -22,6 +22,42 @@ function EvidenceValue({ label, value }: { label: string; value: string | null }
   );
 }
 
+function downloadSavedBrief(record: ResearchCandidate) {
+  // Serialize only the displayed saved record, not the editable form or the lead list.
+  const sections: [string, string | null][] = [
+    ['Business', record.name],
+    ['Location / branch', record.location],
+    ['Category', record.category],
+    ['Observed on', record.observed_on],
+    ['Public evidence page', record.source_url],
+    ['Contact page (not a verified recipient)', record.contact_page_url],
+    ['Observation', record.observation],
+    ['Proposed service', record.proposed_service],
+    ['Benefit hypothesis (not measured)', record.benefit_hypothesis],
+  ];
+  const text = [
+    'Orpaq evidence review brief',
+    'Status: Needs review',
+    'Saved revision: ' + record.revision,
+    'This is a manual review record, not a qualified lead or outreach message.',
+    ...sections.map(([label, value]) => label + ':\n' +
+      (value || 'Not supplied').split(/\r?\n/).map(line => '  ' + line).join('\n')),
+  ].join('\n\n') + '\n';
+
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  try {
+    link.href = url;
+    link.download = 'orpaq-review-revision-' + record.revision + '.txt';
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    // Give the browser time to take ownership of the local download.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
 export function ResearchQueue() {
   const [form, setForm] = useState<ResearchInput>(blank);
   const [records, setRecords] = useState<ResearchCandidate[]>([]);
@@ -30,6 +66,7 @@ export function ResearchQueue() {
   const [loaded, setLoaded] = useState(false);
   const [listError, setListError] = useState('');
   const [saveError, setSaveError] = useState('');
+  const [downloadError, setDownloadError] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<{ id: string; revision: number } | null>(null);
   const loadGeneration = useRef(0);
@@ -104,6 +141,15 @@ export function ResearchQueue() {
     } finally {
       saveInFlight.current = false;
       setSaving(false);
+    }
+  };
+
+  const exportBrief = (record: ResearchCandidate) => {
+    setDownloadError('');
+    try {
+      downloadSavedBrief(record);
+    } catch {
+      setDownloadError('Could not start the download. Your saved record and any draft were not changed.');
     }
   };
 
@@ -184,6 +230,7 @@ export function ResearchQueue() {
         <h3 className="text-lg font-semibold">Recent research <span className="text-sm font-normal text-[var(--text-secondary)]">({records.length} shown)</span></h3>
         {loading && <p role="status" className="mt-3 text-sm text-[var(--text-secondary)]">Reading local records…</p>}
         {!loading && !listError && loaded && !records.length && <p className="mt-3 text-sm text-[var(--text-secondary)]">No reviewed research recorded yet.</p>}
+        {downloadError && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{downloadError}</p>}
         <div className="mt-4 grid grid-cols-1 xl:grid-cols-2 gap-4">
           {records.map(record => (
             <article key={record.id} className="min-w-0 rounded-xl border border-[var(--border-color)] p-4 bg-[var(--bg-primary)]">
@@ -198,6 +245,10 @@ export function ResearchQueue() {
                   <button type="button" onClick={() => startCorrection(record)} disabled={Boolean(editing) || hasDraft || saving || loading}
                     className="px-3 py-1.5 border border-[var(--border-color)] rounded-lg text-sm disabled:opacity-50">
                     Correct evidence
+                  </button>
+                  <button type="button" onClick={() => exportBrief(record)}
+                    className="px-3 py-1.5 border border-[var(--border-color)] rounded-lg text-sm">
+                    Download saved brief
                   </button>
                 </div>
               </div>
