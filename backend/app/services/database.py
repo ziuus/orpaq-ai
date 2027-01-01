@@ -123,6 +123,8 @@ class Database:
                 revision INTEGER NOT NULL DEFAULT 1
             );
 
+            CREATE INDEX IF NOT EXISTS idx_manual_research_created_id
+                ON manual_research_candidates(created_at DESC, id DESC);
             CREATE INDEX IF NOT EXISTS idx_businesses_location ON businesses(location);
             CREATE INDEX IF NOT EXISTS idx_businesses_category ON businesses(category);
             CREATE INDEX IF NOT EXISTS idx_analyses_business ON analyses(business_id);
@@ -226,6 +228,45 @@ class Database:
                 "SELECT * FROM manual_research_candidates ORDER BY created_at DESC, id DESC LIMIT ?", (limit,)
             ).fetchall()
             return [self._research_candidate(row) for row in rows]
+
+    def get_research_candidate_page(self, limit: int = 100, cursor: Optional[str] = None) -> dict:
+        """Read a live keyset page ordered by immutable creation time and ID.
+
+        A new first-page request shows newly inserted evidence. A continuation
+        never revisits rows at or above its cursor, even after an edit. New
+        rows sorting below that cursor can appear on later pages.
+        """
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+            raise ValueError("Research page limit must be between 1 and 500")
+        # The anchor is an existing immutable ID, not an offset or editable
+        # revision. Count, anchor validation and page share one read statement
+        # (including for empty pages) rather than separate SQLite snapshots.
+        where = ""
+        args: tuple = (limit + 1,)
+        anchor_exists = "1"
+        if cursor is not None:
+            where = "WHERE (created_at, id) < (SELECT created_at, id FROM manual_research_candidates WHERE id=?)"
+            anchor_exists = "EXISTS(SELECT 1 FROM manual_research_candidates WHERE id=?)"
+            args = (cursor, limit + 1, cursor)
+        with self._lock:
+            rows = self.conn.execute(f"""
+                WITH page AS (
+                    SELECT * FROM manual_research_candidates {where}
+                    ORDER BY created_at DESC, id DESC LIMIT ?
+                ), metadata AS (
+                    SELECT COUNT(*) AS total, {anchor_exists} AS cursor_exists
+                    FROM manual_research_candidates
+                )
+                SELECT metadata.total, metadata.cursor_exists, page.*
+                FROM metadata LEFT JOIN page ON 1=1
+                ORDER BY page.created_at DESC, page.id DESC
+            """, args).fetchall()
+            if not rows[0]["cursor_exists"]:
+                raise LookupError("Research cursor no longer exists; refresh from the first page")
+            total = rows[0]["total"]
+            candidates = [self._research_candidate(row) for row in rows[:limit] if row["id"] is not None]
+            next_cursor = candidates[-1]["id"] if len(rows) > limit else None
+            return {"total": total, "candidates": candidates, "next_cursor": next_cursor}
 
     # ─── Business CRUD ───────────────────────────────────────────────
 
