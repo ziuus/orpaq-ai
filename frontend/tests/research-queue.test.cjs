@@ -156,6 +156,49 @@ test('local evidence form round trips actual API, exact retry and conflict; no s
     assert.equal(field('observation').value, rival);
     assert.equal(field('reviewed_public_business_record').checked, false);
 
+    // A handoff uses the actual displayed saved revision, not a correction draft,
+    // and never contacts a supplied URL or any endpoint to prepare a download.
+    const download = button('Download saved brief');
+    assert.ok(download, 'an operator must be able to export an evidence brief');
+    await act(async () => change('observation', 'Unsaved text that must never appear in the handoff.'));
+    const previousCalls = traces.length;
+    const oldCreate = URL.createObjectURL;
+    const oldRevoke = URL.revokeObjectURL;
+    const oldAnchorClick = dom.window.HTMLAnchorElement.prototype.click;
+    let exported;
+    let filename;
+    URL.createObjectURL = blob => { exported = blob; return 'blob:fixture-download'; };
+    URL.revokeObjectURL = () => {};
+    dom.window.HTMLAnchorElement.prototype.click = function () { filename = this.download; };
+    try {
+      await act(async () => download.click());
+      assert.equal(filename, 'orpaq-review-revision-3.txt');
+      assert.equal(exported.type, 'text/plain;charset=utf-8');
+      const brief = await exported.text();
+      assert.match(brief, /Saved revision: 3/);
+      assert.match(brief, /Needs review/);
+      assert.match(brief, /Fixture Workshop/);
+      assert.ok(brief.includes(rival));
+      assert.ok(brief.includes(values.source_url));
+      assert.ok(brief.includes(values.observed_on));
+      assert.ok(brief.includes(values.proposed_service));
+      assert.ok(brief.includes(values.benefit_hypothesis));
+      assert.match(brief, /not a verified recipient/);
+      assert.match(brief, /not measured/);
+      assert.doesNotMatch(brief, /Unsaved text/);
+      assert.equal(field('observation').value, 'Unsaved text that must never appear in the handoff.');
+      assert.equal(traces.length, previousCalls);
+      URL.createObjectURL = () => { throw new Error('fixture download failure'); };
+      await act(async () => download.click());
+      assert.match(document.querySelector('[role=alert]').textContent, /Could not start the download/);
+      assert.equal(field('observation').value, 'Unsaved text that must never appear in the handoff.');
+      assert.equal(traces.length, previousCalls);
+    } finally {
+      URL.createObjectURL = oldCreate;
+      URL.revokeObjectURL = oldRevoke;
+      dom.window.HTMLAnchorElement.prototype.click = oldAnchorClick;
+    }
+
     assert.equal(bridge('GET', '/api/v1/leads').data.total, 0);
     assert.ok(traces.every(trace => trace.route === '/api/v1/research-candidates'
       || (/^\/api\/v1\/research-candidates\/[0-9a-f-]{36}$/.test(trace.route) && trace.method === 'PUT')));

@@ -152,6 +152,12 @@ uses fictional data and reserved example domains:
   contact page is a reference, not a verified recipient. No raw email/phone
   fields are accepted. Free-text evidence relies on the reviewer's attestation;
   this is not automatic PII detection or factual verification.
+- **Download saved brief** on a record saves a plain-text copy of the displayed
+  revision, including its dated evidence and proposed service. It uses only
+  that saved record (never an unsaved correction), makes no requests, and does
+  not turn the hypothesis into a result, the contact page into a recipient, or
+  the record into a lead. Refresh to check for changes made in another tab.
+  Treat exported briefs as local working notes; review them before sharing.
 - Every record is labeled `needs_review`; benefit is a hypothesis rather than
   a measured result. The queue never scores, generates messages, sends
   outreach, or adds to the existing lead/pipeline statistics. It is not a
