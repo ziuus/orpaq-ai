@@ -90,9 +90,12 @@ async def correct_research_candidate(candidate_id: UUID, request: ManualResearch
 
 
 @router.get("/research-candidates", dependencies=[Depends(require_local_research_request)])
-async def list_research_candidates(limit: int = Query(100, ge=1, le=500)):
-    candidates = db.get_research_candidates(limit)
-    return {"total": len(candidates), "candidates": candidates}
+async def list_research_candidates(limit: int = Query(100, ge=1, le=500),
+                                   cursor: Optional[UUID] = Query(None)):
+    try:
+        return db.get_research_candidate_page(limit, str(cursor) if cursor is not None else None)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
 
 
 @router.post("/fetch-businesses")
