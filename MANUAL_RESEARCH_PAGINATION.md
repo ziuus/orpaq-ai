@@ -26,4 +26,14 @@ python -m unittest discover -s tests -p 'test_*research*.py' -v
 
 On native Python 3.12.16 / FastAPI 0.141.1 / SQLite 3.55.0, the 11 existing tests passed on the old and updated source. The new four tests failed on the old source and all passed on the updated source. They exercise the actual in-process HTTP handler and temporary SQLite database with 533 separately identified fictional organizations; page sizes 1, 100, 500; equal timestamps; inter-page insertions; cursor and record corrections; total and end handling; local guard, reopen, index existence and unchanged row data after reads. No real organization, contact discovery, provider, outbound HTTP, email or browser was involved.
 
-**Integration boundary:** this is the backend API capability. The existing dashboard still shows only the first page. A frontend continuation/refresh control, client response parsing and browserless React interaction tests remain to be completed with the pinned frontend dependencies available. No full UI or deployment verification is claimed.
+## Load older research in the dashboard
+
+The Evidence review queue starts with the newest 100 saved records. **Load older research** appends another page without losing what is already shown. Failed page requests leave the previous records visible and can be retried. Correcting an older record or saving new evidence does not discard loaded pages. **Refresh research** intentionally starts over at the newest page. Research stays separate from scored leads; no discovery, scoring or outreach runs here.
+
+The browserless React regression exercises the actual queue and local API over an offline ASGI bridge, including a second-page correction, a new save, and an unchanged continuation after both. With pinned frontend dependencies installed, an isolated `jsdom@26.1.0` on the Node module path, and the backend dependencies present, run:
+
+```bash
+node --test frontend/tests/*.test.cjs
+```
+
+No installed browser, network listener, provider, real evidence, or production deployment is exercised by these tests.

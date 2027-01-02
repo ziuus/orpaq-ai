@@ -18,6 +18,12 @@ export interface ResearchCandidate extends ResearchInput {
   status: 'needs_review';
 }
 
+interface ResearchPage {
+  candidates: ResearchCandidate[];
+  total: number;
+  nextCursor: string | null;
+}
+
 export const researchLabels: Record<keyof ResearchInput, string> = {
   name: 'Business name',
   location: 'Location / branch',
@@ -82,8 +88,9 @@ function candidate(value: unknown): ResearchCandidate {
   return record as ResearchCandidate;
 }
 
-async function request(options: RequestInit = {}, candidateId?: string): Promise<{ status: number; data: unknown }> {
-  const url = endpoint() + (candidateId ? "/" + encodeURIComponent(candidateId) : "");
+async function request(options: RequestInit = {}, candidateId?: string, cursor?: string): Promise<{ status: number; data: unknown }> {
+  const url = endpoint() + (candidateId ? "/" + encodeURIComponent(candidateId) : "")
+    + (cursor ? "?" + new URLSearchParams({ cursor }).toString() : "");
   let response: Response;
   try {
     response = await fetch(url, {
@@ -93,17 +100,31 @@ async function request(options: RequestInit = {}, candidateId?: string): Promise
     throw new Error('Local research API unavailable. Check the connection; no successful save was confirmed.');
   }
   const data: unknown = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(errorMessage(response.status, data, Boolean(candidateId)));
+  if (!response.ok) {
+    if (cursor && response.status === 404) {
+      throw new Error('This place in the queue is no longer available. Refresh research to start with the newest records.');
+    }
+    throw new Error(errorMessage(response.status, data, Boolean(candidateId)));
+  }
   return { status: response.status, data };
 }
 
 export const researchApi = {
-  async list(): Promise<ResearchCandidate[]> {
-    const { data } = await request();
-    if (!data || typeof data !== 'object' || !('candidates' in data) || !Array.isArray(data.candidates)) {
+  async list(cursor?: string): Promise<ResearchPage> {
+    const { data } = await request({}, undefined, cursor);
+    if (!data || typeof data !== 'object' || !('candidates' in data) || !Array.isArray(data.candidates)
+      || !('total' in data) || typeof data.total !== 'number' || !Number.isSafeInteger(data.total)
+      || data.total < data.candidates.length || !('next_cursor' in data)) {
       throw new Error('Invalid research list response.');
     }
-    return data.candidates.map(candidate);
+    const candidates = data.candidates.map(candidate);
+    const nextCursor = data.next_cursor;
+    if (new Set(candidates.map(record => record.id)).size !== candidates.length
+      || (nextCursor !== null && (typeof nextCursor !== 'string'
+        || nextCursor !== candidates[candidates.length - 1]?.id || nextCursor === cursor))) {
+      throw new Error('Invalid research continuation. Your loaded records were kept.');
+    }
+    return { candidates, total: data.total, nextCursor };
   },
   async save(input: ResearchInput): Promise<{ candidate: ResearchCandidate; created: boolean }> {
     const { data, status } = await request({

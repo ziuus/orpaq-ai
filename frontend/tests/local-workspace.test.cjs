@@ -54,7 +54,7 @@ test('fresh local dashboard, old login bookmark, and blocked remote/configured A
     assert.ok(!options.method || options.method === 'GET');
     traces.push(parsed.pathname);
     if (parsed.pathname === '/api/v1/suggestions') return new Response('[]');
-    if (parsed.pathname === '/api/v1/research-candidates') return new Response('{"total":0,"candidates":[]}');
+    if (parsed.pathname === '/api/v1/research-candidates') return new Response('{"total":0,"candidates":[],"next_cursor":null}');
     throw new Error('Unexpected request: ' + parsed.pathname);
   };
 
