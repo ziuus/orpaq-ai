@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="675" viewBox="0 0 1180 675" role="img" aria-labelledby="title desc">
+  <title id="title">Orpaq AI local manual evidence architecture</title>
+  <desc id="desc">A human-reviewed organization evidence draft passes the local workspace and manual API guards before it is persisted as an unscored needs-review record with revision. Read-only keyset pages return to the queue and retain earlier records on failure. An explicitly downloaded brief contains only the displayed saved revision. Automated workers, discovery, scoring and outreach are outside the manual path.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 L8 4.5 L0 9 z" fill="#627086"/>
+    </marker>
+    <style>
+      text { font-family: sans-serif; fill: #1a293b; }
+      .headline { font-size: 31px; font-weight: 700; }
+      .subtitle { font-size: 15px; fill: #536378; }
+      .section { font-size: 16px; font-weight: 700; }
+      .label { font-size: 15px; font-weight: 700; }
+      .body { font-size: 13px; fill: #44556c; }
+      .small { font-size: 12px; fill: #536378; }
+      .flow { stroke: #627086; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .box { fill: #ffffff; stroke: #b9c5d4; stroke-width: 1.2; }
+    </style>
+  </defs>
+  <rect width="1180" height="675" fill="#ffffff"/>
+  <text x="42" y="52" class="headline">Orpaq AI  /  Manual evidence workspace</text>
+  <text x="43" y="76" class="subtitle">Human-reviewed records • local persistence • revision-aware browsing and handoff</text>
+
+  <rect x="32" y="101" width="1116" height="216" rx="14" fill="#f2f6ff" stroke="#a2b9e1" stroke-width="1.5"/>
+  <text x="54" y="130" class="section">01   MANUAL EVIDENCE WRITE</text>
+  <rect x="54" y="149" width="241" height="117" rx="9" class="box"/>
+  <text x="69" y="174" class="label">Human-reviewed draft</text>
+  <text x="69" y="196" class="body">Organization evidence</text>
+  <text x="69" y="218" class="body">Dated observation + hypothesis</text>
+  <text x="69" y="242" class="small">Source reference, not fetched</text>
+  <path d="M295 207 H321" class="flow"/>
+  <rect x="327" y="149" width="241" height="117" rx="9" class="box"/>
+  <text x="342" y="174" class="label">Local workspace + client</text>
+  <text x="342" y="196" class="body">Loopback-only workspace</text>
+  <text x="342" y="218" class="body">Draft and confirmed receipts</text>
+  <text x="342" y="242" class="small">No credentials or redirects</text>
+  <path d="M568 207 H594" class="flow"/>
+  <rect x="600" y="149" width="241" height="117" rx="9" class="box"/>
+  <text x="615" y="174" class="label">Manual API validation</text>
+  <text x="615" y="196" class="body">Peer, Host and Origin guards</text>
+  <text x="615" y="218" class="body">Create or reviewed correction</text>
+  <text x="615" y="242" class="small">No discovery or scoring</text>
+  <path d="M841 207 H867" class="flow"/>
+  <rect x="873" y="149" width="253" height="117" rx="9" fill="#ffffff" stroke="#70b39c" stroke-width="1.5"/>
+  <text x="888" y="174" class="label">Local SQLite record</text>
+  <text x="888" y="196" class="body">Stable identity + creation time</text>
+  <text x="888" y="218" class="body">Revision increments on correction</text>
+  <text x="888" y="242" class="small">Unscored • needs_review</text>
+  <text x="54" y="290" class="body">Identical create retry returns the same record; stale revision or invalid evidence is refused and the edit draft stays available.</text>
+  <text x="54" y="307" class="small">Loopback checks are not authentication. Evidence and contact references are not verified facts or recipients.</text>
+
+  <rect x="32" y="331" width="1116" height="208" rx="14" fill="#f0faf7" stroke="#8ac4ae" stroke-width="1.5"/>
+  <text x="54" y="360" class="section">02   READ-ONLY PAGE + SAVED-RECORD HANDOFF</text>
+  <rect x="54" y="379" width="241" height="107" rx="9" class="box"/>
+  <text x="69" y="403" class="label">Manual record store</text>
+  <text x="69" y="425" class="body">Immutable creation order</text>
+  <text x="69" y="447" class="body">Current revision only</text>
+  <text x="69" y="470" class="small">Not a frozen export snapshot</text>
+  <path d="M295 433 H321" class="flow"/>
+  <rect x="327" y="379" width="241" height="107" rx="9" class="box"/>
+  <text x="342" y="403" class="label">Read-only page query</text>
+  <text x="342" y="425" class="body">Stable created-time/ID cursor</text>
+  <text x="342" y="447" class="body">Current total + continuation</text>
+  <text x="342" y="470" class="small">Read does not edit evidence</text>
+  <path d="M568 433 H594" class="flow"/>
+  <rect x="600" y="379" width="241" height="107" rx="9" class="box"/>
+  <text x="615" y="403" class="label">Evidence queue view</text>
+  <text x="615" y="425" class="body">Merge by ID and revision</text>
+  <text x="615" y="447" class="body">Keep prior pages on failure</text>
+  <text x="615" y="470" class="small">Refresh starts new traversal</text>
+  <path d="M841 433 H867" class="flow"/>
+  <rect x="873" y="379" width="253" height="107" rx="9" class="box"/>
+  <text x="888" y="403" class="label">Local saved brief</text>
+  <text x="888" y="425" class="body">Displayed saved revision only</text>
+  <text x="888" y="447" class="body">Explicit plain-text download</text>
+  <text x="888" y="470" class="small">No request, send or scored lead</text>
+  <text x="54" y="512" class="body">Corrections and new saves preserve loaded records; no deletion or archived superseded revisions are provided.</text>
+  <text x="54" y="529" class="small">Live paging is not complete revision history. Review the saved brief before sharing.</text>
+
+  <rect x="32" y="552" width="1116" height="82" rx="12" fill="#f7f8fa" stroke="#c4ccd7" stroke-dasharray="5 4"/>
+  <text x="54" y="578" class="section">03   OUTSIDE THE MANUAL PATH</text>
+  <text x="54" y="603" class="body">Legacy discovery workers, external providers, website analysis, scored leads and outreach are not part of these flows or claims.</text>
+  <text x="54" y="623" class="small">Synthetic local React/ASGI/SQLite and build evidence only; no real browser, real organization or public deployment acceptance.</text>
+  <text x="42" y="660" class="small">Reviewed source: 709f421  •  Manual review only • not a production release</text>
+</svg>
