@@ -58,10 +58,23 @@ function downloadSavedBrief(record: ResearchCandidate) {
   }
 }
 
+function mergeRecords(current: ResearchCandidate[], incoming: ResearchCandidate[]): ResearchCandidate[] {
+  const indexed = new Map(current.map(record => [record.id, record]));
+  for (const record of incoming) {
+    if ((indexed.get(record.id)?.revision ?? 0) <= record.revision) indexed.set(record.id, record);
+  }
+  // Match the backend's descending timestamp and UUID order, including ties.
+  const descending = (a: string, b: string) => a === b ? 0 : a < b ? 1 : -1;
+  return Array.from(indexed.values()).sort((a, b) => descending(a.created_at, b.created_at) || descending(a.id, b.id));
+}
+
 export function ResearchQueue() {
   const [form, setForm] = useState<ResearchInput>(blank);
   const [records, setRecords] = useState<ResearchCandidate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [olderError, setOlderError] = useState('');
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [listError, setListError] = useState('');
@@ -71,15 +84,19 @@ export function ResearchQueue() {
   const [editing, setEditing] = useState<{ id: string; revision: number } | null>(null);
   const loadGeneration = useRef(0);
   const saveInFlight = useRef(false);
+  const olderInFlight = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (saveInFlight.current || olderInFlight.current) return;
     const generation = ++loadGeneration.current;
     setLoading(true);
     setListError('');
+    setOlderError('');
     try {
       const result = await researchApi.list();
       if (generation === loadGeneration.current) {
-        setRecords(result);
+        setRecords(result.candidates);
+        setNextCursor(result.nextCursor);
         setLoaded(true);
       }
     } catch (error) {
@@ -93,6 +110,28 @@ export function ResearchQueue() {
     void refresh();
     return () => { loadGeneration.current += 1; };
   }, [refresh]);
+
+  const loadOlder = async () => {
+    if (!nextCursor || loading || listError || saveInFlight.current || olderInFlight.current) return;
+    const generation = loadGeneration.current;
+    olderInFlight.current = true;
+    setLoadingOlder(true);
+    setOlderError('');
+    try {
+      const page = await researchApi.list(nextCursor);
+      if (generation === loadGeneration.current) {
+        setRecords(previous => mergeRecords(previous, page.candidates));
+        setNextCursor(page.nextCursor);
+      }
+    } catch (error) {
+      if (generation === loadGeneration.current) {
+        setOlderError(error instanceof Error ? error.message : 'Could not read older research.');
+      }
+    } finally {
+      olderInFlight.current = false;
+      if (generation === loadGeneration.current) setLoadingOlder(false);
+    }
+  };
 
   const change = (field: TextField, value: string) => {
     setForm(previous => ({ ...previous, [field]: field === 'contact_page_url' && !value.trim() ? null : value }));
@@ -122,7 +161,7 @@ export function ResearchQueue() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saveInFlight.current || loading || !loaded || listError || !form.reviewed_public_business_record) return;
+    if (saveInFlight.current || olderInFlight.current || loading || !loaded || listError || !form.reviewed_public_business_record) return;
     saveInFlight.current = true;
     setSaving(true);
     setSaveError('');
@@ -131,8 +170,7 @@ export function ResearchQueue() {
       const result = editing
         ? { candidate: await researchApi.correct(editing.id, editing.revision, form), created: false }
         : await researchApi.save(form);
-      setRecords(previous => [result.candidate, ...previous.filter(item => item.id !== result.candidate.id)]
-        .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100));
+      setRecords(previous => mergeRecords(previous, [result.candidate]));
       setNotice(editing ? 'Correction saved. This record still needs review.' : result.created ? 'Saved to the local review queue.' : 'Already saved; no duplicate was created.');
       setForm(blank());
       setEditing(null);
@@ -182,7 +220,8 @@ export function ResearchQueue() {
             This queue does not score leads, discover businesses, or send outreach.
           </p>
         </div>
-        <button type="button" onClick={() => void refresh()} disabled={loading || saving}
+        <button type="button" onClick={() => void refresh()} disabled={loading || loadingOlder || saving}
+          title="Start again from the newest saved records"
           className="px-4 py-2 rounded-lg border border-[var(--border-color)] text-sm disabled:opacity-50 self-start">
           {loading ? 'Loading…' : 'Refresh research'}
         </button>
@@ -212,7 +251,7 @@ export function ResearchQueue() {
           </label>
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={saving || loading || !loaded || Boolean(listError) || !form.reviewed_public_business_record}
+          <button type="submit" disabled={saving || loading || loadingOlder || !loaded || Boolean(listError) || !form.reviewed_public_business_record}
             className="btn-primary px-4 py-2.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed">
             {saving ? 'Saving…' : editing ? 'Save correction' : 'Save for review'}
           </button>
@@ -227,7 +266,7 @@ export function ResearchQueue() {
       </form>
 
       <div className="mt-8 border-t border-[var(--border-color)] pt-6">
-        <h3 className="text-lg font-semibold">Recent research <span className="text-sm font-normal text-[var(--text-secondary)]">({records.length} shown)</span></h3>
+        <h3 className="text-lg font-semibold">Saved research <span className="text-sm font-normal text-[var(--text-secondary)]">({records.length} shown)</span></h3>
         {loading && <p role="status" className="mt-3 text-sm text-[var(--text-secondary)]">Reading local records…</p>}
         {!loading && !listError && loaded && !records.length && <p className="mt-3 text-sm text-[var(--text-secondary)]">No reviewed research recorded yet.</p>}
         {downloadError && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{downloadError}</p>}
@@ -263,6 +302,12 @@ export function ResearchQueue() {
             </article>
           ))}
         </div>
+        {olderError && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{olderError}</p>}
+        {nextCursor && <button type="button" onClick={() => void loadOlder()}
+          disabled={loading || loadingOlder || saving || Boolean(listError)}
+          className="mt-4 px-4 py-2 rounded-lg border border-[var(--border-color)] text-sm disabled:opacity-50">
+          {loadingOlder ? 'Loading older research…' : 'Load older research'}
+        </button>}
       </div>
     </section>
   );
