@@ -21,6 +21,8 @@ Keep the unauthenticated workspace on loopback; never expose it through a shared
 
 ## Verification and limits
 
+See the [measured local manual-page benchmark](../benchmarks/manual-page-2027-01-02/MANUAL_PAGE_BENCHMARK.md) for actual in-process latency and workload limits.
+
 Prior [backend pagination](https://github.com/ziuus/orpaq-ai/pull/12) used 533 fictional rows and 15/15 in-process API/SQLite tests. The [dashboard pagination change](https://github.com/ziuus/orpaq-ai/pull/13) passed three browserless React/ASGI interaction regressions (203 records, then 204 after a new save) and 15 backend tests, with TypeScript/Next build checks and zero scored leads. These are existing synthetic development receipts, not a native browser, real organization, external worker or production deployment test.
 
 Actual browser layout/accessibility, durable revision history, deployment security and formal release acceptance remain separate. No real contacts or provider data are needed for the manual queue.
