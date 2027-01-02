@@ -204,17 +204,13 @@ browser or device-layout certification.
 - **Analysis**: Playwright performance API
 - **Scoring**: Local algorithm (no AI API needed)
 
-## How it works
+## How it works: manual evidence workspace
 
-```
-Google Maps (Playwright) → SQLite DB → FastAPI → Next.js Dashboard
-         ↓
-   Place page extraction (phone, website, rating)
-         ↓
-   Website analysis (PageSpeed, mobile check)
-         ↓
-   Lead scoring (HOT if no website)
-```
+See the [architecture diagram and boundaries](docs/architecture.md) for the local
+manual review queue, persisted revisions, read-only pagination and saved-brief
+handoff. Legacy discovery, scoring and outreach are outside that documented
+manual workflow.
+
 
 ## Data
 
